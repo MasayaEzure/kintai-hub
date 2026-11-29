@@ -19,6 +19,8 @@ import {
   verifyAgainst,
   saveAndAssert,
   summarize,
+  reportIdFrom,
+  reportUrl,
 } from './adapters/levtech.mjs';
 import { submitTypeform, buildAnswers } from './adapters/typeform.mjs';
 import { JobAbortedError } from './jobs.mjs';
@@ -36,9 +38,8 @@ async function fillLevtechReport(ctx, store, config, { month, days, workHours, m
 
     let id;
     if (manualUrl) {
-      const m = /workreport(?:\/input)?\/(\d+)/.exec(manualUrl);
-      if (!m) throw new Error(`手動 URL から id を抽出できませんでした: ${manualUrl}`);
-      id = m[1];
+      id = reportIdFrom(manualUrl);
+      if (!id) throw new Error(`手動 URL から id を抽出できませんでした: ${manualUrl}`);
       ctx.log(`手動 URL 指定: id=${id}`);
     } else {
       ctx.log('作業報告一覧から対象月の URL を解決中...');
@@ -55,7 +56,8 @@ async function fillLevtechReport(ctx, store, config, { month, days, workHours, m
     const pageMonth = await assertMonthMatches(page, id, month);
     ctx.log(`月照合ガード OK: ${pageMonth}`);
 
-    const inputUrl = `https://platform.levtech.jp/p/workreport/input/${id}/`;
+    // 2026-11 の刷新で入力欄は詳細ページに統合された(旧: /p/workreport/input/{id}/)
+    const inputUrl = reportUrl(id);
     ctx.log('入力ページの既存値をスキャン中(この時点では何も入力しません)...');
     const existing = await scrapeRows(page, inputUrl, days);
     const rows = classifyRows(days, existing);
