@@ -96,66 +96,26 @@ export async function assertMonthMatches(page, id, month) {
   return pageMonth;
 }
 
-// ---- 入力フォームのセレクタ(2026-11 の DOM 刷新後) ----------------------------
-// クラス名(u3eC6a_ 等)はビルドごとに変わるハッシュ付きのため使わない。
-// 入力欄は name="rows.{i}.{field}"(i は 0 始まりの日番号: 1日 → rows.0)、
-// ボタンは data-click-label で特定する
-const FIELDS = { start: 'startTime', end: 'endTime', rest: 'breakTime' };
-const SAVE_BUTTON = 'button[data-click-label="作業報告_詳細_保存CTA"]';
-
-// 'YYYY-MM-DD' → フォームの行番号(0 始まり)
-export function rowIndexOf(date) {
-  const d = Number(String(date).slice(8, 10));
-  if (!Number.isInteger(d) || d < 1 || d > 31) throw new Error(`日付から行番号を求められません: ${date}`);
-  return d - 1;
-}
-
-export function fieldSelector(date, key) {
-  return `input[name="rows.${rowIndexOf(date)}.${FIELDS[key]}"]`;
-}
-
-// rows.{i} の行が本当に day.label の日か(行番号のズレ検出)。一致しなければ null
-async function locateDayRow(page, day) {
-  const startInput = page.locator(fieldSelector(day.date, 'start'));
-  if ((await startInput.count()) !== 1) return null;
-  const rowText = (await startInput.locator('xpath=ancestor::tr[1]').innerText()).trim();
-  if (!rowText.startsWith(day.label)) return null; // 例: 「11/01（日）」
-  return {
-    start: startInput,
-    end: page.locator(fieldSelector(day.date, 'end')),
-    rest: page.locator(fieldSelector(day.date, 'rest')),
-  };
-}
-
 // 入力ページの全行をスクレイプし、既存値を返す(読み取りのみ)
 // 戻り値: Map<label, {start, end, rest}>
 export async function scrapeRows(page, inputUrl, days) {
   if (page.url() !== inputUrl) {
     await page.goto(inputUrl, { waitUntil: 'domcontentloaded' });
   }
-  // 保存ボタンは未変更時 disabled のため、可視ではなく存在(attached)で描画完了を判定する
-  await page.waitForSelector(SAVE_BUTTON, { state: 'attached', timeout: 15000 });
+  await page.waitForSelector('text=保存する', { timeout: 15000 });
   const existing = new Map();
   for (const day of days) {
-    const row = await locateDayRow(page, day);
-    if (!row) continue; // 行が無い/日付が合わない → absent 扱い(期待値があれば呼び出し側で中断)
+    const row = page.locator('tr', { hasText: day.label }).first();
+    if ((await row.count()) === 0) continue; // 行が無い日(月によっては存在しない)は対象外
+    const inputs = row.locator('input[type="text"], input:not([type])');
+    if ((await inputs.count()) < 3) continue;
     existing.set(day.label, {
-      start: (await row.start.inputValue()).trim(),
-      end: (await row.end.inputValue()).trim(),
-      rest: (await row.rest.inputValue()).trim(),
+      start: (await inputs.nth(0).inputValue()).trim(),
+      end: (await inputs.nth(1).inputValue()).trim(),
+      rest: (await inputs.nth(2).inputValue()).trim(),
     });
   }
   return existing;
-}
-
-// 入力欄のバリデーションエラー(data-error="true")を列挙する。保存前に空であることを確認する
-export async function fieldErrors(page) {
-  return await page.evaluate(() =>
-    [...document.querySelectorAll('input[data-error="true"], input[aria-invalid="true"]')].map((el) => {
-      const msg = el.closest('.volt-Tooltip')?.querySelector('.volt-TooltipContent')?.textContent?.trim() ?? '';
-      return `${el.getAttribute('name')}${msg ? `: ${msg}` : ''}`;
-    })
-  );
 }
 
 // 期待値照合(F1 手順4): 各行のアクションを決定する
@@ -193,12 +153,12 @@ export async function applyRows(page, rows, approvedDates) {
   for (const row of rows) {
     const write = row.action === 'fill' || (row.action === 'mismatch' && approvedDates.includes(row.date));
     if (!write) continue;
-    const inputs = await locateDayRow(page, row);
-    if (!inputs) throw new Error(`${row.label} の入力欄が見つかりません(画面構造の変化の可能性)。保存せず中断します`);
-    await inputs.start.fill(row.expected.start);
-    await inputs.end.fill(row.expected.end);
-    await inputs.rest.fill(row.expected.rest);
-    await inputs.rest.blur(); // 作業時間の自動計算を発火
+    const tr = page.locator('tr', { hasText: row.label }).first();
+    const inputs = tr.locator('input[type="text"], input:not([type])');
+    await inputs.nth(0).fill(row.expected.start);
+    await inputs.nth(1).fill(row.expected.end);
+    await inputs.nth(2).fill(row.expected.rest);
+    await inputs.nth(2).blur(); // 作業時間の自動計算を発火
     applied.push(row);
   }
   return applied;
@@ -230,13 +190,9 @@ export function verifyAgainst(finalRows, rescraped) {
   return diffs;
 }
 
-// 保存(F1 手順7): 「保存する」→ 「更新しました。」のアサート
-// 隣の「報告する」(data-click-label="作業報告_詳細_報告CTA")は不可逆のため絶対に押さない。
-// 保存ボタンは変更があるまで disabled。click() は enabled になるまで待つ
+// 保存(F1 手順7): a.btnSaveReport → 「更新しました。」のアサート
 export async function saveAndAssert(page) {
-  const errors = await fieldErrors(page);
-  if (errors.length > 0) throw new Error(`入力エラーがあるため保存しません: ${errors.join(' / ')}`);
-  await page.locator(SAVE_BUTTON).click({ timeout: 10000 });
+  await page.locator('a.btnSaveReport').first().click();
   await page.waitForSelector('text=更新しました', { timeout: 20000 });
 }
 

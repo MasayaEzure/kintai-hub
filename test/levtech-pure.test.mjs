@@ -7,8 +7,6 @@ import {
   finalExpectedState,
   verifyAgainst,
   absentExpectedRows,
-  rowIndexOf,
-  fieldSelector,
 } from '../src/adapters/levtech.mjs';
 
 const WORK = { start: '09:00', end: '18:00', rest: '01:00' };
@@ -124,22 +122,4 @@ test('verifyAgainst: absent の行は突合対象外', () => {
   const rows = classifyRows([day('09/02', { ...EMPTY })], new Map());
   const finals = finalExpectedState(rows, []);
   assert.deepEqual(verifyAgainst(finals, new Map()), []);
-});
-
-// ---- 行番号・セレクタ(2026-11 の DOM 刷新: name="rows.{i}.{field}") -------------
-
-test('rowIndexOf: 1日 → 0、30日 → 29', () => {
-  assert.equal(rowIndexOf('2026-11-01'), 0);
-  assert.equal(rowIndexOf('2026-11-30'), 29);
-});
-
-test('rowIndexOf: 不正な日付は例外', () => {
-  assert.throws(() => rowIndexOf('2026-11'));
-  assert.throws(() => rowIndexOf('2026-11-00'));
-});
-
-test('fieldSelector: 開始/終了/休憩を name 属性に対応付ける', () => {
-  assert.equal(fieldSelector('2026-11-02', 'start'), 'input[name="rows.1.startTime"]');
-  assert.equal(fieldSelector('2026-11-02', 'end'), 'input[name="rows.1.endTime"]');
-  assert.equal(fieldSelector('2026-11-02', 'rest'), 'input[name="rows.1.breakTime"]');
 });
