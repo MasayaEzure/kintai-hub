@@ -44,31 +44,6 @@ export async function assertSession(page, config) {
   if ((await page.getByText('Googleでログイン').count()) > 0) throw new SessionExpiredError();
 }
 
-// ---- 作業報告の URL / ステータス(2026-11 の DOM 刷新後) ----------------------
-// 一覧のリンクは /p/work-report/{id}/(旧: /p/workreport/{id}/)。
-// 入力欄は詳細ページに統合された(旧: /p/workreport/input/{id}/)。旧形式の手動 URL も受け付ける
-const REPORT_ID_RE = /\/p\/work-?report\/(?:input\/)?(\d+)(?:\/|$|[?#])/;
-
-export function reportIdFrom(url) {
-  const m = REPORT_ID_RE.exec(String(url ?? ''));
-  return m ? m[1] : null;
-}
-
-export function reportUrl(id) {
-  return `https://platform.levtech.jp/p/work-report/${id}/`;
-}
-
-// 一覧のステータスバッジ <div data-status="needs-action" aria-label="ステータス: 要対応">。
-// data-status → aria-label → 行テキストの順で判定する
-const STATUS_BY_KEY = { 'needs-action': '要対応', completed: '完了' };
-export function statusOf({ dataStatus, ariaLabel, rowText }) {
-  if (dataStatus && STATUS_BY_KEY[dataStatus]) return STATUS_BY_KEY[dataStatus];
-  const fromAria = /ステータス[:：]\s*(\S+)/.exec(ariaLabel ?? '');
-  if (fromAria) return fromAria[1];
-  const t = rowText ?? '';
-  return /要対応/.test(t) ? '要対応' : /確認待ち/.test(t) ? '確認待ち' : /完了/.test(t) ? '完了' : '不明';
-}
-
 // 一覧から対象月の作業報告 id を解決する(§10-1 で確定した方式)
 // 戻り値: { id, status, rowText }
 export async function resolveReportId(page, config, month) {
@@ -79,33 +54,35 @@ export async function resolveReportId(page, config, month) {
 
   const rows = await page.evaluate(() => {
     const trim = (s) => (s || '').replace(/\s+/g, ' ').trim();
-    return [...document.querySelectorAll('a')].map((a) => {
-      // セル自体が <a class="...cellLink"> のため、実要素の <tr>/<li> から行全体を取る
-      const row = a.closest('tr, li') ?? a.parentElement?.closest('[class*="item"], [class*="card"], [class*="row"]') ?? a;
-      const badge = row.querySelector('[data-status]');
-      return {
+    return [...document.querySelectorAll('a')]
+      .map((a) => ({
         href: a.getAttribute('href') || '',
-        // セル間に区切りが無いと「要対応2026/11/01~…」と連結されるため、セル単位で空白を挟む
-        rowText: trim([...row.querySelectorAll('td')].map((td) => td.textContent).join(' ') || row.textContent),
-        dataStatus: badge?.getAttribute('data-status') ?? null,
-        ariaLabel: badge?.getAttribute('aria-label') ?? null,
-      };
-    });
+        // セル自体が <a class="table-row-...__cellLink"> のことがあり、クラス名の "row" が
+        // closest に自己一致してセル単体のテキストしか取れない(2026-08-29 に実画面で確認)。
+        // 実要素の <tr>/<li> を最優先し、クラス推測は親要素からに限定して行全体のテキストを取る
+        rowText: trim(
+          (a.closest('tr, li') ?? a.parentElement?.closest('[class*="item"], [class*="card"], [class*="row"]') ?? a)
+            .textContent
+        ),
+      }))
+      .filter((r) => /\/p\/workreport\/\d+\//.test(r.href));
   });
-  const hit = rows.find((r) => reportIdFrom(r.href) && r.rowText.includes(periodHead));
+  const hit = rows.find((r) => r.rowText.includes(periodHead));
   if (!hit) {
     throw Object.assign(
       new Error(`一覧に ${y}年${Number(m)}月 の行が見つかりませんでした。URL の手動入力で続行できます`),
       { code: 'url-unresolved' }
     );
   }
-  return { id: reportIdFrom(hit.href), status: statusOf(hit), rowText: hit.rowText };
+  const id = /\/p\/workreport\/(\d+)\//.exec(hit.href)[1];
+  const status = /要対応/.test(hit.rowText) ? '要対応' : /確認待ち/.test(hit.rowText) ? '確認待ち' : /完了/.test(hit.rowText) ? '完了' : '不明';
+  return { id, status, rowText: hit.rowText };
 }
 
 // 月照合ガード(F1 手順3): 詳細ページの「報告月 YYYY年MM月」を読み取り、対象月と突合
 export async function assertMonthMatches(page, id, month) {
   const [y, m] = month.split('-').map(Number);
-  await page.goto(reportUrl(id), { waitUntil: 'domcontentloaded' });
+  await page.goto(`https://platform.levtech.jp/p/workreport/${id}/`, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(2000);
   const body = await page.evaluate(() => document.body.innerText);
   const found = /報告月[\s::]*([0-9]{4})\s*年\s*([0-9]{1,2})\s*月/.exec(body.replace(/\s+/g, ' '));

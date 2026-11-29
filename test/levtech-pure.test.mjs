@@ -9,9 +9,6 @@ import {
   absentExpectedRows,
   rowIndexOf,
   fieldSelector,
-  reportIdFrom,
-  reportUrl,
-  statusOf,
 } from '../src/adapters/levtech.mjs';
 
 const WORK = { start: '09:00', end: '18:00', rest: '01:00' };
@@ -145,35 +142,4 @@ test('fieldSelector: 開始/終了/休憩を name 属性に対応付ける', () 
   assert.equal(fieldSelector('2026-11-02', 'start'), 'input[name="rows.1.startTime"]');
   assert.equal(fieldSelector('2026-11-02', 'end'), 'input[name="rows.1.endTime"]');
   assert.equal(fieldSelector('2026-11-02', 'rest'), 'input[name="rows.1.breakTime"]');
-});
-
-// ---- 作業報告 URL / ステータス(2026-11 の DOM 刷新: /p/work-report/{id}/) -------
-
-test('reportIdFrom: 新形式・旧形式・旧入力ページの URL から id を取り出す', () => {
-  assert.equal(reportIdFrom('/p/work-report/1123616/'), '1123616');
-  assert.equal(reportIdFrom('https://platform.levtech.jp/p/work-report/1123616/'), '1123616');
-  assert.equal(reportIdFrom('https://platform.levtech.jp/p/workreport/1051841/'), '1051841');
-  assert.equal(reportIdFrom('https://platform.levtech.jp/p/workreport/input/1051841/'), '1051841');
-  assert.equal(reportIdFrom('https://platform.levtech.jp/p/work-report/1123616'), '1123616');
-});
-
-test('reportIdFrom: 一覧ページ自体や無関係な URL は null', () => {
-  assert.equal(reportIdFrom('/p/work-report/'), null);
-  assert.equal(reportIdFrom('/p/mypage/'), null);
-  assert.equal(reportIdFrom(undefined), null);
-});
-
-test('reportUrl: 詳細(兼入力)ページの URL を組み立てる', () => {
-  assert.equal(reportUrl('1123616'), 'https://platform.levtech.jp/p/work-report/1123616/');
-});
-
-test('statusOf: data-status を最優先で日本語ラベルへ対応付ける', () => {
-  assert.equal(statusOf({ dataStatus: 'needs-action', ariaLabel: null, rowText: '' }), '要対応');
-  assert.equal(statusOf({ dataStatus: 'completed', ariaLabel: null, rowText: '' }), '完了');
-});
-
-test('statusOf: 未知の data-status は aria-label、無ければ行テキストで判定', () => {
-  assert.equal(statusOf({ dataStatus: 'waiting', ariaLabel: 'ステータス: 確認待ち', rowText: '' }), '確認待ち');
-  assert.equal(statusOf({ dataStatus: null, ariaLabel: null, rowText: '要対応 2026/11/01~2026/11/30' }), '要対応');
-  assert.equal(statusOf({ dataStatus: null, ariaLabel: null, rowText: '2026/11/01~2026/11/30' }), '不明');
 });
